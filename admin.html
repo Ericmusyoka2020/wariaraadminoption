@@ -1,5 +1,4 @@
 
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -599,12 +598,12 @@
       subAdminSmsApiSupported = typeof result.sms_configured === "boolean";
       if (!subAdminSmsApiSupported) {
         subAdminSmsConfigured = false;
-        status.textContent = "Older API detected: PIN-only logins can be saved, but mobile numbers and SMS codes require an updated API.";
+        status.textContent = "";
       } else {
         subAdminSmsConfigured = result.sms_configured;
         status.textContent = subAdminSmsConfigured
           ? "SMS verification gateway is configured."
-          : "SMS gateway is unavailable. PIN-only logins can still be saved.";
+          : "";
       }
       const accounts = result.accounts;
       const container = document.getElementById("subadmin-slots");
@@ -704,9 +703,7 @@
         status.textContent = "";
         const smsRequested = accounts.some((account) => account.active && account.phone_code_enabled);
         if (smsRequested && (!subAdminSmsApiSupported || !subAdminSmsConfigured)) {
-          status.textContent = subAdminSmsApiSupported
-            ? "Not saved: the API SMS gateway is unavailable. Check the API deployment and SMS gateway before enabling OTP."
-            : "Not saved: the live API does not support phone-based OTP. Deploy the updated server.js before enabling SMS verification.";
+          status.textContent = "SMS verification is unavailable from the current API. PIN-only logins can still be saved.";
           return;
         }
         try {
