@@ -576,8 +576,8 @@
     async function loadSubAdmins() {
       const { accounts, sms_configured } = await adminFetch("/api/admin/sub-accounts");
       document.getElementById("subadmin-sms-status").textContent = sms_configured
-        ? "TalkSasa SMS is configured for verification codes."
-        : "TalkSasa SMS is not configured on the API server. Set its API token and sender ID before enabling SMS verification.";
+        ? "SMS verification gateway is configured."
+        : "The SMS gateway URL is missing from the API configuration.";
       const container = document.getElementById("subadmin-slots");
       container.replaceChildren();
       for (const account of accounts) {
