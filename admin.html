@@ -38,7 +38,10 @@
           <button type="button" onclick="tab('config')" id="t-config" class="px-3.5 py-2 rounded-lg bg-white border">Priority Price, Plans & Catalog</button>
           <button type="button" onclick="tab('subadmins')" id="t-subadmins" class="hidden px-3.5 py-2 rounded-lg bg-white border">Sub-admin PIN Logins</button>
         </div>
-        <button type="button" onclick="lockAdmin()" class="text-xs text-slate-500 hover:text-red-600 font-semibold">Lock Portal</button>
+        <div class="flex items-center gap-3">
+          <button id="admin-push-button" type="button" onclick="enableAdminNotifications(this)" class="rounded-lg border border-emerald-700 px-3 py-2 text-xs font-bold text-emerald-900">Enable notifications</button>
+          <button type="button" onclick="lockAdmin()" class="text-xs text-slate-500 hover:text-red-600 font-semibold">Lock Portal</button>
+        </div>
       </div>
 
       <div id="sec-posts" class="space-y-3">
@@ -145,14 +148,13 @@
       </div>
       <div id="sec-subadmins" class="hidden bg-white rounded-xl border p-5 space-y-4">
         <div>
-          <h3 class="font-extrabold text-base">Sub-admin PIN Logins (maximum 4)</h3>
-          <p class="mt-1 text-xs leading-5 text-slate-600">Each login needs a six-digit PIN. Email is only needed when email verification is enabled. Leave an existing PIN blank to keep it.</p>
-          <p class="mt-1 break-words text-xs leading-5 text-slate-500">EmailJS template: recipient <code class="rounded bg-slate-100 px-1">{{to_email}}</code>; email body <code class="rounded bg-slate-100 px-1">{{message}}</code> or <code class="rounded bg-slate-100 px-1">{{passcode}}</code>.</p>
+          <h3 class="font-extrabold text-base">Sub-admin PIN & SMS Logins (maximum 4)</h3>
+          <p class="mt-1 text-xs leading-5 text-slate-600">Each login uses a six-digit PIN and can require a verification code sent to that sub-admin's mobile number. Leave an existing PIN blank to keep it.</p>
         </div>
         <div id="subadmin-slots" class="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2"></div>
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <p id="subadmin-emailjs-status" class="text-xs text-slate-600"></p>
+            <p id="subadmin-sms-status" class="text-xs text-slate-600"></p>
             <p id="subadmin-status" class="text-xs text-slate-600"></p>
           </div>
           <button type="button" onclick="saveSubAdmins(this)" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white">Save Sub-admin Logins</button>
@@ -223,6 +225,60 @@
         throw err;
       }
       return data;
+    }
+
+    function decodeVapidKey(value) {
+      const padding = "=".repeat((4 - value.length % 4) % 4);
+      const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
+      return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+    }
+
+    async function registerAdminPushSubscription() {
+      const config = await adminFetch("/api/admin/push/config");
+      if (!config.configured || !config.public_key) {
+        throw new Error("Push alerts are not configured on the API server. Set its VAPID public and private keys first.");
+      }
+      const registration = await navigator.serviceWorker.register("/service-worker.js");
+      const subscription = await registration.pushManager.getSubscription() ||
+        await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: decodeVapidKey(config.public_key),
+        });
+      await adminFetch("/api/admin/push/subscriptions", {
+        method: "POST",
+        body: JSON.stringify({
+          subscription: subscription.toJSON(),
+          portal: subAdminSession ? "adminsub" : "admin",
+        }),
+      });
+    }
+
+    async function enableAdminNotifications(button) {
+      if (!key) {
+        alert("Open the admin portal before enabling notifications.");
+        return;
+      }
+      if (!("Notification" in window) || !("serviceWorker" in navigator)) {
+        alert("This browser does not support push notifications.");
+        return;
+      }
+      let registered = false;
+      await runWithButtonLock(button, async () => {
+        try {
+          const permission = await Notification.requestPermission();
+          if (permission !== "granted") {
+            return;
+          }
+          await registerAdminPushSubscription();
+          registered = true;
+        } catch (error) {
+          console.error("Could not enable admin push notifications:", error);
+          alert(error.message || "Could not enable notifications. Check your browser settings and try again.");
+        }
+      });
+      button.textContent = registered
+        ? "Notifications enabled"
+        : Notification.permission === "denied" ? "Notifications blocked" : "Enable notifications";
     }
 
     async function unlockAdmin(btn = null) {
@@ -372,6 +428,11 @@
       if (!key) return;
       try {
         const d = await adminFetch("/api/admin/overview");
+        if ("Notification" in window && Notification.permission === "granted" && "serviceWorker" in navigator) {
+          registerAdminPushSubscription().then(() => {
+            document.getElementById("admin-push-button").textContent = "Notifications enabled";
+          }).catch((error) => console.error("Could not register admin push notifications:", error));
+        }
         cachedOverview = d;
         document.getElementById("admin-gate").classList.add("hidden");
         document.getElementById("admin-panel").classList.remove("hidden");
@@ -513,10 +574,10 @@
     }
 
     async function loadSubAdmins() {
-      const { accounts, emailjs_configured } = await adminFetch("/api/admin/sub-accounts");
-      document.getElementById("subadmin-emailjs-status").textContent = emailjs_configured
-        ? "EmailJS is configured for verification codes."
-        : "EmailJS is not fully configured on the API server. PIN-only logins still work.";
+      const { accounts, sms_configured } = await adminFetch("/api/admin/sub-accounts");
+      document.getElementById("subadmin-sms-status").textContent = sms_configured
+        ? "TalkSasa SMS is configured for verification codes."
+        : "TalkSasa SMS is not configured on the API server. Set its API token and sender ID before enabling SMS verification.";
       const container = document.getElementById("subadmin-slots");
       container.replaceChildren();
       for (const account of accounts) {
@@ -558,32 +619,34 @@
         pinLabel.textContent = "Six-digit PIN";
         pinField.append(pinLabel, pin);
 
-        const email = document.createElement("input");
-        email.type = "email";
-        email.value = account.email;
-        email.placeholder = "name@example.com";
-        email.dataset.subadminEmail = "";
-        email.autocomplete = "email";
-        email.className = "block w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100";
-        const emailField = document.createElement("label");
-        emailField.className = "block min-w-0 space-y-1.5 text-xs font-semibold text-slate-700";
-        const emailLabel = document.createElement("span");
-        emailLabel.textContent = "Email for verification (optional)";
-        emailField.append(emailLabel, email);
-        fields.append(pinField, emailField);
+        const phone = document.createElement("input");
+        phone.type = "tel";
+        phone.value = account.phone;
+        phone.placeholder = "+254712345678";
+        phone.dataset.subadminPhone = "";
+        phone.autocomplete = "tel";
+        phone.className = "block w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100";
+        const phoneField = document.createElement("label");
+        phoneField.className = "block min-w-0 space-y-1.5 text-xs font-semibold text-slate-700";
+        const phoneLabel = document.createElement("span");
+        phoneLabel.textContent = "Mobile number for SMS";
+        phoneField.append(phoneLabel, phone);
+        fields.append(pinField, phoneField);
         card.append(fields);
 
         const codeLabel = document.createElement("label");
         codeLabel.className = "mt-3 flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-700";
         const code = document.createElement("input");
         code.type = "checkbox";
-        code.checked = account.email_code_enabled;
-        code.dataset.subadminEmailCode = "";
+        code.checked = account.active ? account.phone_code_enabled : true;
+        code.dataset.subadminPhoneCode = "";
         code.className = "mt-0.5 h-4 w-4 shrink-0 accent-emerald-600";
         const codeText = document.createElement("span");
-        codeText.textContent = "Require a one-time email code when signing in";
+        codeText.textContent = "Require a one-time SMS code when signing in";
         codeLabel.append(code, codeText);
         card.append(codeLabel);
+        phone.required = code.checked;
+        code.addEventListener("change", () => { phone.required = code.checked; });
 
         const slot = document.createElement("input");
         slot.type = "hidden";
@@ -602,8 +665,8 @@
             slot: Number(slot.value),
             active: card.querySelector("[data-subadmin-active]").checked,
             pin: card.querySelector("[data-subadmin-pin]").value,
-            email: card.querySelector("[data-subadmin-email]").value.trim(),
-            email_code_enabled: card.querySelector("[data-subadmin-email-code]").checked,
+            phone: card.querySelector("[data-subadmin-phone]").value.trim(),
+            phone_code_enabled: card.querySelector("[data-subadmin-phone-code]").checked,
           };
         });
         const status = document.getElementById("subadmin-status");
