@@ -1,4 +1,5 @@
 
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -149,7 +150,7 @@
       <div id="sec-subadmins" class="hidden bg-white rounded-xl border p-5 space-y-4">
         <div>
           <h3 class="font-extrabold text-base">Sub-admin PIN & SMS Logins (maximum 4)</h3>
-          <p class="mt-1 text-xs leading-5 text-slate-600">Each login uses a six-digit PIN. Enter a mobile number and select SMS verification when the API supports it. Leave an existing PIN blank to keep it.</p>
+          <p class="mt-1 text-xs leading-5 text-slate-600">Each login uses a six-digit PIN. Add a mobile number and select SMS verification to require a code on sign-in. Leave an existing PIN blank to keep it.</p>
         </div>
         <div id="subadmin-slots" class="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2"></div>
         <form id="smsForm" data-api-url="https://parero.vercel.app/api/send-sms" class="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -693,10 +694,8 @@
             slot: Number(slot.value),
             active: card.querySelector("[data-subadmin-active]").checked,
             pin: card.querySelector("[data-subadmin-pin]").value,
-            ...(subAdminSmsApiSupported ? {
-              phone: card.querySelector("[data-subadmin-phone]").value.trim(),
-              phone_code_enabled: subAdminSmsConfigured && card.querySelector("[data-subadmin-phone-code]").checked,
-            } : {}),
+            phone: card.querySelector("[data-subadmin-phone]").value.trim(),
+            phone_code_enabled: card.querySelector("[data-subadmin-phone-code]").checked,
             email: "",
             email_code_enabled: false,
           };
@@ -704,14 +703,18 @@
         const status = document.getElementById("subadmin-status");
         status.textContent = "";
         const smsRequested = accounts.some((account) => account.active && account.phone_code_enabled);
+        if (smsRequested && (!subAdminSmsApiSupported || !subAdminSmsConfigured)) {
+          status.textContent = subAdminSmsApiSupported
+            ? "Not saved: the API SMS gateway is unavailable. Check the API deployment and SMS gateway before enabling OTP."
+            : "Not saved: the live API does not support phone-based OTP. Deploy the updated server.js before enabling SMS verification.";
+          return;
+        }
         try {
           const result = await adminFetch("/api/admin/sub-accounts", {
             method: "PUT",
             body: JSON.stringify({ accounts }),
           });
-          status.textContent = subAdminSmsConfigured
-            ? result.message
-            : `${result.message} PIN-only sign-in is active; ${smsRequested ? "the phone number and SMS option were not saved because this API does not support SMS logins. " : ""}Use the SMS test form below to send a message.`;
+          status.textContent = result.message;
           await loadSubAdmins();
         } catch (error) {
           status.textContent = error.message;
