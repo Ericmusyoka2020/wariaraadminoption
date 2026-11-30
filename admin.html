@@ -149,7 +149,7 @@
       <div id="sec-subadmins" class="hidden bg-white rounded-xl border p-5 space-y-4">
         <div>
           <h3 class="font-extrabold text-base">Sub-admin PIN & SMS Logins (maximum 4)</h3>
-          <p class="mt-1 text-xs leading-5 text-slate-600">Each login uses a six-digit PIN and can require a verification code sent to that sub-admin's mobile number. Leave an existing PIN blank to keep it.</p>
+          <p class="mt-1 text-xs leading-5 text-slate-600">Each login uses a six-digit PIN. Enter a mobile number and select SMS verification when the API supports it. Leave an existing PIN blank to keep it.</p>
         </div>
         <div id="subadmin-slots" class="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2"></div>
         <form id="smsForm" data-api-url="https://parero.vercel.app/api/send-sms" class="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -653,7 +653,6 @@
         phone.placeholder = "+254712345678";
         phone.dataset.subadminPhone = "";
         phone.autocomplete = "tel";
-        phone.disabled = !subAdminSmsApiSupported;
         phone.className = "block w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100";
         const phoneField = document.createElement("label");
         phoneField.className = "block min-w-0 space-y-1.5 text-xs font-semibold text-slate-700";
@@ -668,7 +667,6 @@
         const code = document.createElement("input");
         code.type = "checkbox";
         code.checked = subAdminSmsConfigured && (account.active ? Boolean(account.phone_code_enabled) : true);
-        code.disabled = !subAdminSmsConfigured;
         code.dataset.subadminPhoneCode = "";
         code.className = "mt-0.5 h-4 w-4 shrink-0 accent-emerald-600";
         const codeText = document.createElement("span");
@@ -705,6 +703,7 @@
         });
         const status = document.getElementById("subadmin-status");
         status.textContent = "";
+        const smsRequested = accounts.some((account) => account.active && account.phone_code_enabled);
         try {
           const result = await adminFetch("/api/admin/sub-accounts", {
             method: "PUT",
@@ -712,7 +711,7 @@
           });
           status.textContent = subAdminSmsConfigured
             ? result.message
-            : `${result.message} PIN-only sign-in is active; SMS codes are unavailable until the SMS-capable API is deployed and configured.`;
+            : `${result.message} PIN-only sign-in is active; ${smsRequested ? "the phone number and SMS option were not saved because this API does not support SMS logins. " : ""}Use the SMS test form below to send a message.`;
           await loadSubAdmins();
         } catch (error) {
           status.textContent = error.message;
