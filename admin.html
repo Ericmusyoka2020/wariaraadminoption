@@ -625,6 +625,7 @@
           ["seller_slug", "Seller profile slug", "text"], ["whatsapp_phone", "WhatsApp contact", "text"],
           ["call_phone", "Phone contact", "text"], ["town", "Town", "text"],
           ["price_kes", "Price (KES)", "number"], ["negotiable", "Negotiable", "text"],
+          ["expiry_days", "Expiry duration (days)", "number"],
         ];
         if (listing.category === "motor") {
           fields.push(
@@ -654,6 +655,11 @@
           input.type = type;
           input.id = `admin-edit-${name}`;
           input.value = listing[name] ?? "";
+          if (name === "expiry_days") {
+            input.min = "1";
+            input.step = "1";
+            input.required = true;
+          }
           input.className = "mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal";
           wrap.append(input);
           container.append(wrap);
@@ -750,10 +756,19 @@
 
     async function gift(id, name, btn = null) {
       const posts_count = Number(prompt(`Gift how many posts to ${name}?`, "5"));
-      if (!posts_count) return;
+      if (!Number.isSafeInteger(posts_count) || posts_count < 1) return;
+      const duration_days = Number(prompt("How many days should each gifted post run after approval?", "70"));
+      if (!Number.isSafeInteger(duration_days) || duration_days < 1) return;
       await runWithButtonLock(btn, async () => {
-        await adminFetch(`/api/admin/users/${id}/gift-posts`, { method: "POST", body: JSON.stringify({ posts_count }) });
-        await loadAdmin();
+        try {
+          await adminFetch(`/api/admin/users/${id}/gift-posts`, {
+            method: "POST",
+            body: JSON.stringify({ posts_count, duration_days }),
+          });
+          await loadAdmin();
+        } catch (error) {
+          alert(error.message);
+        }
       });
     }
 
