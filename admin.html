@@ -210,6 +210,7 @@
     let cachedOverview = null;
     let postFilter = "all";
     let adminReplacementPhotos = null;
+    let subAdminSmsConfigured = false;
 
     async function runWithButtonLock(btn, fn) {
       const prevText = btn ? btn.textContent : "";
@@ -592,10 +593,18 @@
     }
 
     async function loadSubAdmins() {
-      const { accounts, sms_configured } = await adminFetch("/api/admin/sub-accounts");
-      document.getElementById("subadmin-sms-status").textContent = sms_configured
-        ? "SMS verification gateway is configured."
-        : "The SMS gateway URL is missing from the API configuration.";
+      const result = await adminFetch("/api/admin/sub-accounts");
+      const status = document.getElementById("subadmin-sms-status");
+      if (typeof result.sms_configured !== "boolean") {
+        subAdminSmsConfigured = false;
+        status.textContent = "This API deployment is outdated and does not support SMS sub-admin logins. Redeploy the updated server.js.";
+      } else {
+        subAdminSmsConfigured = result.sms_configured;
+        status.textContent = subAdminSmsConfigured
+          ? "SMS verification gateway is configured."
+          : "The SMS gateway URL is missing from the API configuration.";
+      }
+      const accounts = result.accounts;
       const container = document.getElementById("subadmin-slots");
       container.replaceChildren();
       for (const account of accounts) {
@@ -689,6 +698,10 @@
         });
         const status = document.getElementById("subadmin-status");
         status.textContent = "";
+        if (!subAdminSmsConfigured && accounts.some((account) => account.active && account.phone_code_enabled)) {
+          status.textContent = "Not saved: the API deployment does not confirm SMS support. Redeploy the updated server.js first.";
+          return;
+        }
         try {
           const result = await adminFetch("/api/admin/sub-accounts", {
             method: "PUT",
