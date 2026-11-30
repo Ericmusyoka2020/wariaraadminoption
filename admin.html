@@ -1,5 +1,4 @@
 
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -211,6 +210,7 @@
     let postFilter = "all";
     let adminReplacementPhotos = null;
     let subAdminSmsConfigured = false;
+    let subAdminSmsApiSupported = false;
 
     async function runWithButtonLock(btn, fn) {
       const prevText = btn ? btn.textContent : "";
@@ -595,14 +595,15 @@
     async function loadSubAdmins() {
       const result = await adminFetch("/api/admin/sub-accounts");
       const status = document.getElementById("subadmin-sms-status");
-      if (typeof result.sms_configured !== "boolean") {
+      subAdminSmsApiSupported = typeof result.sms_configured === "boolean";
+      if (!subAdminSmsApiSupported) {
         subAdminSmsConfigured = false;
-        status.textContent = "This API deployment is outdated and does not support SMS sub-admin logins. Redeploy the updated server.js.";
+        status.textContent = "Older API detected: PIN-only logins can be saved, but mobile numbers and SMS codes require an updated API.";
       } else {
         subAdminSmsConfigured = result.sms_configured;
         status.textContent = subAdminSmsConfigured
           ? "SMS verification gateway is configured."
-          : "The SMS gateway URL is missing from the API configuration.";
+          : "SMS gateway is unavailable. PIN-only logins can still be saved.";
       }
       const accounts = result.accounts;
       const container = document.getElementById("subadmin-slots");
@@ -648,10 +649,11 @@
 
         const phone = document.createElement("input");
         phone.type = "tel";
-        phone.value = account.phone;
+        phone.value = account.phone || "";
         phone.placeholder = "+254712345678";
         phone.dataset.subadminPhone = "";
         phone.autocomplete = "tel";
+        phone.disabled = !subAdminSmsApiSupported;
         phone.className = "block w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100";
         const phoneField = document.createElement("label");
         phoneField.className = "block min-w-0 space-y-1.5 text-xs font-semibold text-slate-700";
@@ -665,7 +667,8 @@
         codeLabel.className = "mt-3 flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-700";
         const code = document.createElement("input");
         code.type = "checkbox";
-        code.checked = account.active ? account.phone_code_enabled : true;
+        code.checked = subAdminSmsConfigured && (account.active ? Boolean(account.phone_code_enabled) : true);
+        code.disabled = !subAdminSmsConfigured;
         code.dataset.subadminPhoneCode = "";
         code.className = "mt-0.5 h-4 w-4 shrink-0 accent-emerald-600";
         const codeText = document.createElement("span");
@@ -692,22 +695,24 @@
             slot: Number(slot.value),
             active: card.querySelector("[data-subadmin-active]").checked,
             pin: card.querySelector("[data-subadmin-pin]").value,
-            phone: card.querySelector("[data-subadmin-phone]").value.trim(),
-            phone_code_enabled: card.querySelector("[data-subadmin-phone-code]").checked,
+            ...(subAdminSmsApiSupported ? {
+              phone: card.querySelector("[data-subadmin-phone]").value.trim(),
+              phone_code_enabled: subAdminSmsConfigured && card.querySelector("[data-subadmin-phone-code]").checked,
+            } : {}),
+            email: "",
+            email_code_enabled: false,
           };
         });
         const status = document.getElementById("subadmin-status");
         status.textContent = "";
-        if (!subAdminSmsConfigured && accounts.some((account) => account.active && account.phone_code_enabled)) {
-          status.textContent = "Not saved: the API deployment does not confirm SMS support. Redeploy the updated server.js first.";
-          return;
-        }
         try {
           const result = await adminFetch("/api/admin/sub-accounts", {
             method: "PUT",
             body: JSON.stringify({ accounts }),
           });
-          status.textContent = result.message;
+          status.textContent = subAdminSmsConfigured
+            ? result.message
+            : `${result.message} PIN-only sign-in is active; SMS codes are unavailable until the SMS-capable API is deployed and configured.`;
           await loadSubAdmins();
         } catch (error) {
           status.textContent = error.message;
