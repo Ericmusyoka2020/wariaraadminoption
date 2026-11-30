@@ -1,4 +1,5 @@
 
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -152,6 +153,23 @@
           <p class="mt-1 text-xs leading-5 text-slate-600">Each login uses a six-digit PIN and can require a verification code sent to that sub-admin's mobile number. Leave an existing PIN blank to keep it.</p>
         </div>
         <div id="subadmin-slots" class="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2"></div>
+        <form id="smsForm" data-api-url="https://parero.vercel.app/api/send-sms" class="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <div>
+            <h4 class="font-bold text-sm">Test SMS gateway</h4>
+            <p class="mt-1 text-xs text-slate-600">Send a test message to verify the SMS gateway connection.</p>
+          </div>
+          <label class="block text-xs font-semibold">Mobile number
+            <input id="phone" type="tel" required autocomplete="tel" placeholder="+254712345678" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm" />
+          </label>
+          <label class="block text-xs font-semibold">Message
+            <textarea id="message" required maxlength="480" rows="3" placeholder="Enter a test SMS message" class="mt-1 w-full rounded-lg border px-3 py-2 text-sm font-normal"></textarea>
+          </label>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p id="charCount" class="text-xs text-slate-500">0 / 480</p>
+            <button id="sendBtn" type="submit" class="rounded-lg bg-slate-900 px-4 py-2 text-sm font-bold text-white">Send SMS</button>
+          </div>
+          <p id="statusBox" role="status" aria-live="polite" class="hidden rounded-lg p-3 text-xs"></p>
+        </form>
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <p id="subadmin-sms-status" class="text-xs text-slate-600"></p>
@@ -683,6 +701,68 @@
         }
       });
     }
+
+    (function initSmsWidget() {
+      const card = document.querySelector("#smsForm[data-api-url]");
+      const API_URL = card?.dataset.apiUrl || "https://parero.vercel.app/api/send-sms";
+      const form = document.getElementById("smsForm");
+      const phoneInput = document.getElementById("phone");
+      const messageInput = document.getElementById("message");
+      const charCount = document.getElementById("charCount");
+      const sendBtn = document.getElementById("sendBtn");
+      const statusBox = document.getElementById("statusBox");
+      if (!form || !phoneInput || !messageInput || !charCount || !sendBtn || !statusBox) return;
+
+      messageInput.addEventListener("input", () => {
+        charCount.textContent = `${messageInput.value.length} / 480`;
+      });
+
+      function showStatus(type, text) {
+        statusBox.className = `rounded-lg p-3 text-xs ${type === "success" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`;
+        statusBox.textContent = text;
+      }
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        const phone_number = phoneInput.value.trim();
+        const message = messageInput.value.trim();
+
+        if (!phone_number || !message) {
+          showStatus("error", "Please enter both a mobile number and a message.");
+          return;
+        }
+
+        sendBtn.disabled = true;
+        sendBtn.textContent = "Sending...";
+        statusBox.className = "hidden";
+
+        try {
+          const response = await fetch(API_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Accept": "application/json",
+            },
+            body: JSON.stringify({ phone_number, message }),
+          });
+
+          const data = await response.json();
+          if (!response.ok || !data.success) {
+            throw new Error(data.error || "Failed to send SMS");
+          }
+
+          showStatus("success", "Message sent successfully!");
+          form.reset();
+          charCount.textContent = "0 / 480";
+        } catch (error) {
+          showStatus("error", error.message || "Network error while sending SMS.");
+        } finally {
+          sendBtn.disabled = false;
+          sendBtn.textContent = "Send SMS";
+        }
+      });
+    })();
 
     async function editAdminListing(id) {
       try {
